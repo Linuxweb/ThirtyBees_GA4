@@ -9,7 +9,7 @@
  * 
  * @author     Ruben Venter (ruben@linuxweb.co.za)
  * @version    1.0
- * @date       01/27/2026
+ * @date       13/07/2026
  *
  * @link       https://github.com/Linuxweb/ThirtyBees_GA4/
  */
@@ -38,15 +38,16 @@ class Analytics4 extends Module
     {
         return parent::install()
             && $this->registerHook('displayHeader')
-            && $this->registerHook('displayFooter')
             && $this->registerHook('displayOrderConfirmation')
-            && Configuration::updateValue('ANALYTICS4_MEASUREMENT_ID', '');
+            && Configuration::updateValue('ANALYTICS4_MEASUREMENT_ID', '')
+            && Configuration::updateValue('ANALYTICS4_DEBUG_MODE', 0);
     }
 
     public function uninstall()
     {
         return parent::uninstall()
-            && Configuration::deleteByName('ANALYTICS4_MEASUREMENT_ID');
+            && Configuration::deleteByName('ANALYTICS4_MEASUREMENT_ID')
+            && Configuration::deleteByName('ANALYTICS4_DEBUG_MODE');
     }
 
     public function getContent()
@@ -54,45 +55,61 @@ class Analytics4 extends Module
         $output = '';
         if (Tools::isSubmit('submitAnalytics4')) {
             $measurementId = Tools::getValue('ANALYTICS4_MEASUREMENT_ID');
+            $debugMode = (int)Tools::getValue('ANALYTICS4_DEBUG_MODE');
             Configuration::updateValue('ANALYTICS4_MEASUREMENT_ID', $measurementId);
+            Configuration::updateValue('ANALYTICS4_DEBUG_MODE', $debugMode);
             $output .= $this->displayConfirmation($this->l('Settings saved'));
+            if ($debugMode) {
+                $output .= $this->displayWarning($this->l('Debug mode is ON: every visitor is now flagged as debug/test traffic and may be excluded from your standard GA4 reports. Turn this off once you are done testing in DebugView.'));
+            }
         }
 
         $this->context->smarty->assign([
             'measurement_id' => Configuration::get('ANALYTICS4_MEASUREMENT_ID'),
+            'debug_mode'     => (bool)Configuration::get('ANALYTICS4_DEBUG_MODE'),
         ]);
 
         return $output . $this->display(__FILE__, 'views/templates/admin/config.tpl');
     }
 
-    /**
-     * Hook to load the remote Gtag library in the <head>
-     */
+    
+    //Hook to load the remote Gtag library in the <head>
+    
     public function hookDisplayHeader($params)
     {
         $id = Configuration::get('ANALYTICS4_MEASUREMENT_ID');
         if (!$id) return '';
 
+        /*
+        debug_mode must stay off in production: GA4 excludes/quarantines
+        debug-flagged hits from standard reports (and the Developer Traffic
+        filter, if enabled on the property, drops them entirely). Only turn
+        it on via the module settings while actively using DebugView, then
+        turn it back off. 
+        */
+        $configArgs = json_encode($id);
+        if (Configuration::get('ANALYTICS4_DEBUG_MODE')) {
+            $configArgs .= ', { "debug_mode": true }';
+        }
+
         return '
-        <script async src="https://www.googletagmanager.com/gtag/js?id='.$id.'"></script>
+        <script src="https://www.googletagmanager.com/gtag/js?id=' . $id . '"></script>
         <script>
           window.dataLayer = window.dataLayer || [];
           function gtag(){dataLayer.push(arguments);}
           gtag("js", new Date());
-          gtag("config", "'.$id.'", { "debug_mode": false });
+          gtag("config", ' . $configArgs . ');
         </script>';
     }
 
-    /**
-     * Hook to track the Purchase event
-     */
+    
+    //Hook to track the Purchase event
+    
     public function hookDisplayOrderConfirmation($params)
     {
-        error_log('GA4: hookDisplayOrderConfirmation fired');
-
         $id = Configuration::get('ANALYTICS4_MEASUREMENT_ID');
         if (!$id) {
-            return;
+            return '';
         }
 
         // 1. Robust Order Detection
@@ -106,7 +123,7 @@ class Analytics4 extends Module
         }
 
         if (!Validate::isLoadedObject($order)) {
-            return;
+            return '';
         }
 
         // 2. Prepare Data
@@ -123,14 +140,20 @@ class Analytics4 extends Module
             ];
         }
 
-        // 3. Send to Template
-        $this->context->smarty->assign([
-            'order_id' => $order->reference,
-            'currency' => $currency->iso_code,
-            'value'    => (float)$order->total_paid_tax_incl,
-            'items'    => json_encode($items),
-        ]);
+        $itemsJson    = json_encode($items);
+        $orderId      = pSQL($order->reference);
+        $value        = (float)$order->total_paid_tax_incl;
+        $currencyCode = pSQL($currency->iso_code);
 
-        return $this->display(__FILE__, 'views/templates/hook/orderConfirmation.tpl');
+        // 3. Emit purchase event inline - no template dependency
+        return '
+        <script>
+          gtag("event", "purchase", {
+            transaction_id: "' . $orderId . '",
+            value:          ' . $value . ',
+            currency:       "' . $currencyCode . '",
+            items:          ' . $itemsJson . '
+          });
+        </script>';
     }
 }
