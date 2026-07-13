@@ -8,7 +8,7 @@
  * 
  * @author     Ruben Venter (ruben@linuxweb.co.za)
  * @version    1.0
- * @date       01/27/2026
+ * @date       13/07/2026
  *
  * @link       https://github.com/Linuxweb/ThirtyBees_GA4/
  *}
@@ -21,6 +21,19 @@
       name="ANALYTICS4_MEASUREMENT_ID"
       value="{$measurement_id|escape:'html'}"
       class="form-control">
+    <br>
+    <label>
+      <input type="checkbox"
+        name="ANALYTICS4_DEBUG_MODE"
+        value="1"
+        {if $debug_mode}checked{/if}>
+      Enable debug mode (DebugView testing only)
+    </label>
+    <p class="help-block">
+      Only enable this while actively watching GA4 DebugView. While on, every
+      visitor is flagged as debug/test traffic, which GA4 may exclude from
+      your standard reports. Turn it back off when you're done testing.
+    </p>
     <br>
     <button type="submit" name="submitAnalytics4" class="btn btn-primary">
       Save
