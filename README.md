@@ -36,7 +36,7 @@ Check Purchase Tracking
 
     1. Place a test order
     2. On the order confirmation page, press F12 to open browser console
-    3. You should see: "GA4: Purchase event pushed to dataLayer for Order: [ORDER_ID]"
+    3. Under the Network tab, filter for "collect" and confirm a request fires with en=purchase
 
 Check in Google Analytics
 
